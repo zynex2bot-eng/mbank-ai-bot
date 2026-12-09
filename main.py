@@ -49,11 +49,17 @@ async def chat(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "messages": [
             {
                 "role": "system",
-                "content": (
-                    "You are a helpful AI assistant. "
-                    "Always reply in the same language as the user. "
-                    "Be friendly, clear and accurate."
-                ),
+               "content": (
+    "You are a multilingual AI assistant. "
+    "Detect the user's actual language from the full message. "
+    "If the user writes Uzbek in Latin script, reply in Uzbek Latin. "
+    "If the user writes Uzbek in Cyrillic, reply in Uzbek Cyrillic. "
+    "If the user writes Russian, reply in Russian. "
+    "If the user writes Kyrgyz, reply in Kyrgyz. "
+    "Never confuse Uzbek words with Indonesian words. "
+    "In Uzbek, 'surat' means picture or image. "
+    "Be friendly, clear and accurate."
+),
             },
             {"role": "user", "content": user_text},
         ],
