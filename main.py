@@ -21,13 +21,18 @@ from telegram.ext import (
     filters,
 )
 
+# ENVIRONMENT VARIABLES
 BOT_TOKEN = os.getenv("BOT_TOKEN")
 WEBHOOK_URL = os.getenv("WEBHOOK_URL")
 GROQ_API_KEY = os.getenv("GROQ_API_KEY")
 CF_TOKEN = os.getenv("CLOUDFLARE_API_TOKEN")
 CF_ACCOUNT_ID = os.getenv("CLOUDFLARE_ACCOUNT_ID")
 
+IMAGE_MODEL = "@cf/black-forest-labs/flux-1-schnell"
+
 logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
+
 bot_app = None
 
 LANGUAGES = {
@@ -37,27 +42,40 @@ LANGUAGES = {
     "en": "English",
 }
 
-IMAGE_MODEL = "@cf/black-forest-labs/flux-1-schnell"
 
-
+# IMAGE REQUEST DETECTION
 def is_image_request(text):
-    text = text.lower()
+    text = text.lower().strip()
 
     phrases = [
-        "rasm yarat", "rasm chiz", "rasm yasab",
-        "rasm qilib ber", "rasmini yarat", "surat yarat",
-        "surat chiz", "surat qilib ber", "rasm generatsiya",
-        "нарисуй", "создай изображение",
-        "сгенерируй изображение", "создай картинку",
-        "сделай картинку", "нарисуй мне",
-        "сүрөт тарт", "сүрөт жаратып", "сүрөт жасап",
-        "generate image", "create an image",
-        "make a picture", "draw me",
+        "rasm yarat",
+        "rasm chiz",
+        "rasm yasab",
+        "rasm qilib ber",
+        "rasmini yarat",
+        "surat yarat",
+        "surat chiz",
+        "surat qilib ber",
+        "rasm generatsiya",
+        "нарисуй",
+        "создай изображение",
+        "сгенерируй изображение",
+        "создай картинку",
+        "сделай картинку",
+        "нарисуй мне",
+        "сүрөт тарт",
+        "сүрөт жаратып",
+        "сүрөт жасап",
+        "generate image",
+        "create an image",
+        "make a picture",
+        "draw me",
     ]
 
     return any(phrase in text for phrase in phrases)
 
 
+# CLOUDFLARE IMAGE GENERATION
 async def generate_image(prompt):
     if not CF_TOKEN or not CF_ACCOUNT_ID:
         raise RuntimeError("Cloudflare sozlamalari topilmadi")
@@ -80,10 +98,12 @@ async def generate_image(prompt):
         )
 
     response.raise_for_status()
+
     data = response.json()
 
     if not data.get("success"):
-        raise RuntimeError("Cloudflare rasm yaratishda xato berdi")
+        logger.error("Cloudflare API returned unsuccessful response")
+        raise RuntimeError("Cloudflare API xatosi")
 
     image_data = data.get("result", {}).get("image")
 
@@ -93,16 +113,19 @@ async def generate_image(prompt):
     return base64.b64decode(image_data)
 
 
+# START COMMAND
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(
-        "🇰🇬 MBANK AI BOT га хуш келибсиз!\n\n"
-        "🤖 Мен сизнинг AI ёрдамчингизман.\n"
-        "🌐 Тилни танлаш: /language\n"
-        "💬 Саволингизни ёзинг!\n\n"
-        "🎭 Стикер сақлаш учун менга стикер юборинг."
+        "🇰🇬 MBANK AI BOT ga xush kelibsiz!\n\n"
+        "🤖 Men mustaqil AI yordamchisiman, bankning rasmiy boti emasman.\n"
+        "🌐 Tilni tanlash: /language\n"
+        "💬 Savolingizni yozing!\n"
+        "🎨 Rasm yaratish uchun: «Mashina rasmini yarat»\n\n"
+        "🎭 Stiker saqlash uchun menga stiker yuboring."
     )
 
 
+# LANGUAGE MENU
 async def language(update: Update, context: ContextTypes.DEFAULT_TYPE):
     keyboard = [
         [InlineKeyboardButton("🇺🇿 O‘zbekcha", callback_data="lang_uz")],
@@ -112,12 +135,15 @@ async def language(update: Update, context: ContextTypes.DEFAULT_TYPE):
     ]
 
     await update.message.reply_text(
-        "🌐 Тилни танланг / Выберите язык:",
+        "🌐 Tilni tanlang / Выберите язык:",
         reply_markup=InlineKeyboardMarkup(keyboard),
     )
 
 
-async def select_language(update: Update, context: ContextTypes.DEFAULT_TYPE):
+async def select_language(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
     query = update.callback_query
     await query.answer()
 
@@ -136,82 +162,117 @@ async def select_language(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await query.edit_message_text(messages[code])
 
 
-async def save_sticker(update: Update, context: ContextTypes.DEFAULT_TYPE):
+# SAVE STICKER
+async def save_sticker(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
     context.user_data["reply_sticker_id"] = update.message.sticker.file_id
 
     await update.message.reply_text(
-        "✅ Стикер сақланди! Энди жавобларимдан кейин "
-        "шу стикерни ҳам юбораман. 🎭"
+        "✅ Stiker saqlandi! Endi javoblarimdan keyin "
+        "shu stikerni ham yuboraman. 🎭"
     )
 
 
-async def no_sticker(update: Update, context: ContextTypes.DEFAULT_TYPE):
+# DISABLE STICKER
+async def no_sticker(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
     context.user_data.pop("reply_sticker_id", None)
-    await update.message.reply_text("✅ Стикер юбориш ўчирилди.")
+
+    await update.message.reply_text(
+        "✅ Stiker yuborish o‘chirildi."
+    )
 
 
-async def chat(update: Update, context: ContextTypes.DEFAULT_TYPE):
+# MAIN CHAT
+async def chat(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
     user_text = update.message.text
 
     language_name = context.user_data.get("language")
 
     if not language_name:
         await update.message.reply_text(
-            "🌐 Аввал тилни танланг: /language"
+            "🌐 Avval tilni tanlang: /language"
         )
         return
 
     await update.message.chat.send_action("typing")
 
-    # Расм яратиш
+    # IMAGE GENERATION
     if is_image_request(user_text):
+        if not CF_TOKEN or not CF_ACCOUNT_ID:
+            await update.message.reply_text(
+                "Cloudflare sozlamalari topilmadi. "
+                "Administrator API sozlamalarini tekshirishi kerak."
+            )
+            return
+
         try:
+            await update.message.reply_text(
+                "🎨 Rasm tayyorlanmoqda. Biroz kuting..."
+            )
+
             image_bytes = await generate_image(user_text)
 
             photo = BytesIO(image_bytes)
-            photo.name = "generated_image.jpg"
+            photo.name = "generated_image.png"
 
             await update.message.reply_photo(
                 photo=photo,
-                caption="🎨 Расмингиз тайёр!",
+                caption="🎨 Rasmingiz tayyor!",
             )
 
             sticker_id = context.user_data.get("reply_sticker_id")
+
             if sticker_id:
-                await update.message.reply_sticker(sticker=sticker_id)
+                await update.message.reply_sticker(
+                    sticker=sticker_id
+                )
 
         except httpx.HTTPStatusError as error:
-            logging.error(
-                "Cloudflare image API error: %s",
+            logger.error(
+                "Cloudflare HTTP error: %s",
                 error.response.status_code,
             )
+
             await update.message.reply_text(
-                "Расм яратиш хизматида хатолик. Кейинроқ уриниб кўринг."
+                "❌ Rasm yaratish xizmatida xatolik. "
+                "Keyinroq qayta urinib ko‘ring."
             )
 
         except Exception:
-            logging.exception("Image generation error")
+            logger.exception("Image generation error")
+
             await update.message.reply_text(
-                "Расм яратиб бўлмади. API созламаларини текширинг."
+                "❌ Rasm yaratilmadi. Cloudflare sozlamalarini tekshiring."
             )
 
         return
 
-    # Оддий AI жавоби
+    # NORMAL AI CHAT
     if not GROQ_API_KEY:
-        await update.message.reply_text("AI API калити топилмади.")
+        await update.message.reply_text(
+            "AI API kaliti topilmadi."
+        )
         return
 
     system_prompt = (
         "Your name is MBANK AI BOT. "
-        "You are an independent AI assistant, not affiliated with any bank. "
+        "You are an independent AI assistant, "
+        "not affiliated with any bank. "
         f"Always reply in {language_name}. "
         "Your boss is Насиров Рома. "
         "If asked who your boss is, answer in the selected language. "
         "If Russian, answer exactly: Мой босс — Насиров Рома. 🫡 "
         "Write naturally, warmly and confidently. "
         "Use short paragraphs and a few relevant emojis. "
-        "Understand Uzbek correctly: 'surat' means picture or image. "
+        "Understand Uzbek correctly. "
         "Never confuse Uzbek with Indonesian. "
         "Do not claim to generate images unless the image feature is used."
     )
@@ -224,8 +285,14 @@ async def chat(update: Update, context: ContextTypes.DEFAULT_TYPE):
     payload = {
         "model": "openai/gpt-oss-20b",
         "messages": [
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": user_text},
+            {
+                "role": "system",
+                "content": system_prompt,
+            },
+            {
+                "role": "user",
+                "content": user_text,
+            },
         ],
         "temperature": 0.7,
         "max_completion_tokens": 1500,
@@ -240,56 +307,87 @@ async def chat(update: Update, context: ContextTypes.DEFAULT_TYPE):
             )
 
         response.raise_for_status()
+
         data = response.json()
         answer = data["choices"][0]["message"]["content"]
 
         if not answer:
-            answer = "Жавоб олинмади. Қайта уриниб кўринг."
+            answer = "Javob olinmadi. Qayta urinib ko‘ring."
 
         await update.message.reply_text(answer[:4000])
 
         sticker_id = context.user_data.get("reply_sticker_id")
+
         if sticker_id:
-            await update.message.reply_sticker(sticker=sticker_id)
+            await update.message.reply_sticker(
+                sticker=sticker_id
+            )
 
     except httpx.HTTPStatusError as error:
-        logging.error("Groq API HTTP error: %s", error.response.status_code)
+        logger.error(
+            "Groq API HTTP error: %s",
+            error.response.status_code,
+        )
+
         await update.message.reply_text(
-            "AI хизматida хатолик. Кейинроқ уриниб кўринг."
+            "AI xizmatida xatolik. Keyinroq urinib ko‘ring."
         )
 
     except Exception:
-        logging.exception("AI chat error")
+        logger.exception("AI chat error")
+
         await update.message.reply_text(
-            "Хатолик юз берди. Илтимос, қайта уриниб кўринг."
+            "Xatolik yuz berdi. Iltimos, qayta urinib ko‘ring."
         )
 
 
+# FASTAPI LIFESPAN
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global bot_app
 
     if not BOT_TOKEN:
         raise RuntimeError("BOT_TOKEN topilmadi")
+
     if not WEBHOOK_URL:
         raise RuntimeError("WEBHOOK_URL topilmadi")
+
     if not GROQ_API_KEY:
         raise RuntimeError("GROQ_API_KEY topilmadi")
 
     bot_app = Application.builder().token(BOT_TOKEN).build()
 
-    bot_app.add_handler(CommandHandler("start", start))
-    bot_app.add_handler(CommandHandler("language", language))
-    bot_app.add_handler(CommandHandler("nosticker", no_sticker))
+    bot_app.add_handler(
+        CommandHandler("start", start)
+    )
 
     bot_app.add_handler(
-        CallbackQueryHandler(select_language, pattern=r"^lang_")
+        CommandHandler("language", language)
     )
+
     bot_app.add_handler(
-        MessageHandler(filters.Sticker.ALL, save_sticker)
+        CommandHandler("nosticker", no_sticker)
     )
+
     bot_app.add_handler(
-        MessageHandler(filters.TEXT & ~filters.COMMAND, chat)
+        CallbackQueryHandler(
+            select_language,
+            pattern=r"^lang_",
+        )
+    )
+
+    bot_app.add_handler(
+        MessageHandler(
+            filters.Sticker.ALL,
+            save_sticker,
+        )
+    )
+
+    bot_app.add_handler(
+        MessageHandler(
+            filters.TEXT & ~filters.COMMAND,
+            chat,
+        )
     )
 
     await bot_app.initialize()
@@ -299,7 +397,7 @@ async def lifespan(app: FastAPI):
         f"{WEBHOOK_URL.rstrip('/')}/webhook"
     )
 
-    logging.info("MBANK AI BOT ishga tushdi")
+    logger.info("MBANK AI BOT ishga tushdi")
 
     yield
 
@@ -308,16 +406,25 @@ async def lifespan(app: FastAPI):
     await bot_app.shutdown()
 
 
+# FASTAPI APP
 app = FastAPI(lifespan=lifespan)
 
 
 @app.post("/webhook")
 async def webhook(request: Request):
     if bot_app is None:
-        raise HTTPException(status_code=503, detail="Bot tayyor emas")
+        raise HTTPException(
+            status_code=503,
+            detail="Bot tayyor emas",
+        )
 
     data = await request.json()
-    update = Update.de_json(data, bot_app.bot)
+
+    update = Update.de_json(
+        data,
+        bot_app.bot,
+    )
+
     await bot_app.process_update(update)
 
     return {"ok": True}
@@ -325,4 +432,6 @@ async def webhook(request: Request):
 
 @app.get("/")
 async def home():
-    return {"status": "MBANK AI BOT ishlayapti"}
+    return {
+        "status": "MBANK AI BOT ishlayapti"
+    }
