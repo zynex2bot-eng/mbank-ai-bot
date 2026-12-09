@@ -574,3 +574,6 @@ async def webhook(request: Request):
 @app.get("/")
 async def home():
     return {"status": "MBANK AI BOT ishlayapti"}
+@app.get("/")
+async def home():
+    return {"status": "MBANK AI BOT ishlayapti"}
