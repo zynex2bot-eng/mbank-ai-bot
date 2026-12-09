@@ -57,7 +57,7 @@ IMAGE_WORDS = [
     "surat chiz", "rasm qilib ber",
     "rasm yasab ber", "rasm generatsiya",
     "foto", "фото", "фотографию",
-    "фотографию", "картинку", "изображение",
+    "картинку", "изображение",
     "нарисуй", "создай изображение",
     "сгенерируй изображение", "создай картинку",
     "сделай картинку", "сделай фото",
@@ -74,17 +74,13 @@ def is_image_request(text):
 
 
 def has_image_subject(text):
-    """
-    Foydalanuvchi aniq nima tasvirlanishini aytganmi?
-    """
     words = text.lower().split()
 
     generic = {
         "rasm", "surat", "foto", "фото",
-        "сделай", "сделайфото", "нарисуй",
-        "картинку", "изображение", "yarat",
-        "chiz", "yasab", "ber", "qilib",
-        "сүрөт", "тарт"
+        "сделай", "нарисуй", "картинку",
+        "изображение", "yarat", "chiz",
+        "yasab", "ber", "qilib", "сүрөт", "тарт",
     }
 
     return any(
@@ -100,21 +96,14 @@ def has_image_subject(text):
 # ==============================
 
 def improve_image_prompt(user_text):
-    text = user_text.strip()
-
     return (
         "Create one high-quality image that accurately follows "
-        "the user's request below. "
-        "IMPORTANT: The requested subject must be the main subject. "
-        "Preserve the exact requested object, vehicle, brand, model, "
-        "color, setting and visual details. "
+        "the user's request. Preserve the exact requested subject, "
+        "object, vehicle, brand, model, color and setting. "
         "Do not replace the requested subject with people. "
-        "Do not add unrelated people, objects or scenes. "
-        "If a car is requested, show the requested car prominently. "
-        "If a person is requested, follow the user's description. "
-        "Do not invent a different subject. "
+        "Do not add unrelated objects or scenes. "
         "Photorealistic, detailed, high quality. "
-        "User request: " + text
+        "User request: " + user_text.strip()
     )
 
 
@@ -144,11 +133,9 @@ async def generate_image(prompt):
         )
 
     response.raise_for_status()
-
     data = response.json()
 
     if not data.get("success"):
-        logger.error("Cloudflare API unsuccessful")
         raise RuntimeError("Cloudflare API xatosi")
 
     image_data = data.get("result", {}).get("image")
@@ -164,15 +151,24 @@ async def generate_image(prompt):
 # ==============================
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    name = update.effective_user.first_name or "User"
+
+    keyboard = [
+        [
+            InlineKeyboardButton("🇷🇺 Русский язык", callback_data="lang_ru"),
+            InlineKeyboardButton("🇺🇿 O‘zbek tili", callback_data="lang_uz"),
+        ],
+        [
+            InlineKeyboardButton("🇰🇬 Кыргыз тили", callback_data="lang_ky"),
+            InlineKeyboardButton("🇬🇧 English", callback_data="lang_en"),
+        ],
+    ]
+
     await update.message.reply_text(
-        "🇰🇬 MBANK AI BOT ga xush kelibsiz!\n\n"
-        "🤖 Men mustaqil AI yordamchisiman, "
-        "bankning rasmiy boti emasman.\n\n"
-        "🌐 Tilni tanlash: /language\n"
-        "💬 Savolingizni yozing!\n"
-        "🎨 Rasm yaratish: «Qora BMW M5 rasmini yarat»\n\n"
-        "🎭 Stiker yuborsangiz, uni saqlayman.\n"
-        "Stikerni o‘chirish: /nosticker"
+        f"👋 Привет, {name}!\n\n"
+        "Добро пожаловать в MBANK AI BOT! 👑\n\n"
+        "🌐 Выберите язык ниже:",
+        reply_markup=InlineKeyboardMarkup(keyboard),
     )
 
 
@@ -182,10 +178,14 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def language(update: Update, context: ContextTypes.DEFAULT_TYPE):
     keyboard = [
-        [InlineKeyboardButton("🇺🇿 O‘zbekcha", callback_data="lang_uz")],
-        [InlineKeyboardButton("🇷🇺 Русский", callback_data="lang_ru")],
-        [InlineKeyboardButton("🇰🇬 Кыргызча", callback_data="lang_ky")],
-        [InlineKeyboardButton("🇬🇧 English", callback_data="lang_en")],
+        [
+            InlineKeyboardButton("🇷🇺 Русский", callback_data="lang_ru"),
+            InlineKeyboardButton("🇺🇿 O‘zbekcha", callback_data="lang_uz"),
+        ],
+        [
+            InlineKeyboardButton("🇰🇬 Кыргызча", callback_data="lang_ky"),
+            InlineKeyboardButton("🇬🇧 English", callback_data="lang_en"),
+        ],
     ]
 
     await update.message.reply_text(
@@ -194,36 +194,137 @@ async def language(update: Update, context: ContextTypes.DEFAULT_TYPE):
     )
 
 
-async def select_language(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
-):
+async def select_language(update, context):
     query = update.callback_query
     await query.answer()
 
     code = query.data.replace("lang_", "")
 
-    if code in LANGUAGES:
-        context.user_data["language"] = LANGUAGES[code]
+    if code not in LANGUAGES:
+        return
 
-        messages = {
-            "uz": "✅ O‘zbek tili tanlandi!",
-            "ru": "✅ Выбран русский язык!",
-            "ky": "✅ Кыргыз тили тандалды!",
-            "en": "✅ English selected!",
-        }
+    context.user_data["language"] = LANGUAGES[code]
 
-        await query.edit_message_text(messages[code])
+    messages = {
+        "uz": "✅ O‘zbek tili tanlandi!\n💬 Savolingizni yozing.",
+        "ru": "✅ Выбран русский язык!\n💬 Напишите свой вопрос.",
+        "ky": "✅ Кыргыз тили тандалды!\n💬 Сурооңузду жазыңыз.",
+        "en": "✅ English selected!\n💬 Write your question.",
+    }
+
+    await query.edit_message_text(messages[code])
+
+
+# ==============================
+# TEACH PLANS
+# ==============================
+
+async def teach(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    keyboard = [
+        [
+            InlineKeyboardButton(
+                "1️⃣ FREE — Бесплатно",
+                callback_data="teach_free"
+            )
+        ],
+        [
+            InlineKeyboardButton(
+                "2️⃣ PRO — 30 ⭐ / месяц",
+                callback_data="teach_pro"
+            )
+        ],
+        [
+            InlineKeyboardButton(
+                "3️⃣ PREMIUM — 50 ⭐ / месяц",
+                callback_data="teach_premium"
+            )
+        ],
+    ]
+
+    await update.message.reply_text(
+        "🎓 MBANK AI BOT — TEACH\n\n"
+        "🌍 Изучайте иностранные языки вместе с AI!\n\n"
+        "1️⃣ FREE — БЕСПЛАТНО\n"
+        "• Изучение языков\n"
+        "• Общение с AI\n"
+        "• Грамматика и простые тесты\n"
+        "• Изучение новых слов\n\n"
+        "2️⃣ PRO — 30 ⭐ / месяц\n"
+        "• Ежедневные задания\n"
+        "• Больше уроков\n"
+        "• Увеличенные лимиты\n"
+        "• Дополнительные тесты\n\n"
+        "3️⃣ PREMIUM — 50 ⭐ / месяц\n"
+        "• Полная программа обучения\n"
+        "• Итоговый экзамен\n"
+        "• Подготовка к IELTS\n"
+        "• Пробный IELTS-тест\n"
+        "• Результаты и сертификат курса\n\n"
+        "👇 Выберите тариф:",
+        reply_markup=InlineKeyboardMarkup(keyboard),
+    )
+
+
+async def teach_select(update, context):
+    query = update.callback_query
+    await query.answer()
+
+    plans = {
+        "teach_free": (
+            "✅ Вы выбрали FREE!\n\n"
+            "📚 Бесплатное обучение доступно.\n"
+            "Выберите язык через /language и начинайте учиться!"
+        ),
+        "teach_pro": (
+            "⭐ Вы выбрали PRO — 30 Stars / месяц.\n\n"
+            "📚 Ежедневные задания и дополнительные уроки.\n"
+            "💳 Оплата пока не подключена."
+        ),
+        "teach_premium": (
+            "👑 Вы выбрали PREMIUM — 50 Stars / месяц.\n\n"
+            "🎓 Полная программа обучения.\n"
+            "📝 Итоговый экзамен.\n"
+            "🌍 Подготовка к IELTS.\n"
+            "🏅 Сертификат об окончании курса.\n\n"
+            "💳 Оплата пока не подключена."
+        ),
+    }
+
+    await query.edit_message_text(
+        plans.get(query.data, "Тариф не найден.")
+    )
+
+
+# ==============================
+# HELP
+# ==============================
+
+async def help_command(update, context):
+    await update.message.reply_text(
+        "🤖 MBANK AI BOT — Что я могу сделать?\n\n"
+        "💬 Ответить на вопросы\n"
+        "🌐 Помочь изучать языки\n"
+        "📚 Объяснить грамматику\n"
+        "📝 Дать тесты и упражнения\n"
+        "🎓 Подготовить к IELTS\n"
+        "🎨 Создать изображения\n"
+        "🎭 Отправлять сохранённые стикеры\n\n"
+        "Команды:\n"
+        "/start — Главное меню\n"
+        "/language — Выбор языка\n"
+        "/teach — Тарифы обучения\n"
+        "/help — Помощь\n"
+        "/nosticker — Отключить стикер\n\n"
+        "ℹ️ Это независимый AI-помощник, "
+        "не официальный сервис банка."
+    )
 
 
 # ==============================
 # STICKERS
 # ==============================
 
-async def save_sticker(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
-):
+async def save_sticker(update, context):
     context.user_data["reply_sticker_id"] = update.message.sticker.file_id
 
     await update.message.reply_text(
@@ -232,10 +333,7 @@ async def save_sticker(
     )
 
 
-async def no_sticker(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
-):
+async def no_sticker(update, context):
     context.user_data.pop("reply_sticker_id", None)
 
     await update.message.reply_text(
@@ -247,12 +345,8 @@ async def no_sticker(
 # MAIN CHAT
 # ==============================
 
-async def chat(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
-):
+async def chat(update, context):
     user_text = update.message.text.strip()
-
     language_name = context.user_data.get("language")
 
     if not language_name:
@@ -270,7 +364,7 @@ async def chat(
             clarification = {
                 "Uzbek": "📷 Qanday rasm yaratib beray? "
                          "Masalan: qora BMW M5 yoki tog‘ manzarasi.",
-                "Russian": "📷 Какую фотографию создать? "
+                "Russian": "📷 Какую картинку создать? "
                           "Например: чёрный BMW M5 или горный пейзаж.",
                 "Kyrgyz": "📷 Кандай сүрөт керек? "
                           "Мисалы: кара BMW M5 же тоо көрүнүшү.",
@@ -279,16 +373,13 @@ async def chat(
             }
 
             await update.message.reply_text(
-                clarification.get("Uzbek" if language_name == "Uzbek"
-                                   else language_name,
-                                   clarification["Uzbek"])
+                clarification.get(language_name, clarification["Uzbek"])
             )
             return
 
         if not CF_TOKEN or not CF_ACCOUNT_ID:
             await update.message.reply_text(
-                "Cloudflare sozlamalari topilmadi. "
-                "Administrator API sozlamalarini tekshirishi kerak."
+                "Cloudflare sozlamalari topilmadi."
             )
             return
 
@@ -297,8 +388,9 @@ async def chat(
                 "🎨 Rasm tayyorlanmoqda. Biroz kuting..."
             )
 
-            image_prompt = improve_image_prompt(user_text)
-            image_bytes = await generate_image(image_prompt)
+            image_bytes = await generate_image(
+                improve_image_prompt(user_text)
+            )
 
             photo = BytesIO(image_bytes)
             photo.name = "generated_image.png"
@@ -311,24 +403,19 @@ async def chat(
             sticker_id = context.user_data.get("reply_sticker_id")
 
             if sticker_id:
-                await update.message.reply_sticker(
-                    sticker=sticker_id
-                )
+                await update.message.reply_sticker(sticker=sticker_id)
 
         except httpx.HTTPStatusError as error:
             logger.error(
                 "Cloudflare HTTP error: %s",
                 error.response.status_code,
             )
-
             await update.message.reply_text(
-                "❌ Rasm yaratish xizmatida xatolik. "
-                "Keyinroq qayta urinib ko‘ring."
+                "❌ Rasm yaratish xizmatida xatolik. Keyinroq urinib ko‘ring."
             )
 
         except Exception:
             logger.exception("Image generation error")
-
             await update.message.reply_text(
                 "❌ Rasm yaratilmadi. Cloudflare sozlamalarini tekshiring."
             )
@@ -337,20 +424,19 @@ async def chat(
 
     # NORMAL AI CHAT
     if not GROQ_API_KEY:
-        await update.message.reply_text(
-            "AI API kaliti topilmadi."
-        )
+        await update.message.reply_text("AI API kaliti topilmadi.")
         return
 
     system_prompt = (
         "Your name is MBANK AI BOT. "
-        "You are an independent AI assistant, "
-        "not affiliated with any bank. "
+        "You are an independent AI assistant, not affiliated with any bank. "
         f"Always reply in {language_name}. "
         "Understand Uzbek, Russian, Kyrgyz and English correctly. "
         "Never confuse Uzbek with Indonesian. "
-        "Write naturally, warmly and confidently. "
-        "Use short paragraphs and a few relevant emojis. "
+        "Help users learn languages, grammar, vocabulary and IELTS. "
+        "Give practice exercises and explain answers. "
+        "Do not claim to issue official IELTS certificates or scores. "
+        "Write naturally and clearly. "
         "Do not claim to generate images unless the image feature is used."
     )
 
@@ -362,14 +448,8 @@ async def chat(
     payload = {
         "model": "openai/gpt-oss-20b",
         "messages": [
-            {
-                "role": "system",
-                "content": system_prompt,
-            },
-            {
-                "role": "user",
-                "content": user_text,
-            },
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_text},
         ],
         "temperature": 0.7,
         "max_completion_tokens": 1500,
@@ -384,8 +464,8 @@ async def chat(
             )
 
         response.raise_for_status()
-
         data = response.json()
+
         answer = data["choices"][0]["message"]["content"]
 
         if not answer:
@@ -396,25 +476,18 @@ async def chat(
         sticker_id = context.user_data.get("reply_sticker_id")
 
         if sticker_id:
-            await update.message.reply_sticker(
-                sticker=sticker_id
-            )
+            await update.message.reply_sticker(sticker=sticker_id)
 
     except httpx.HTTPStatusError as error:
-        logger.error(
-            "Groq API HTTP error: %s",
-            error.response.status_code,
-        )
-
+        logger.error("Groq API HTTP error: %s", error.response.status_code)
         await update.message.reply_text(
             "AI xizmatida xatolik. Keyinroq urinib ko‘ring."
         )
 
     except Exception:
         logger.exception("AI chat error")
-
         await update.message.reply_text(
-            "Xatolik yuz berdi. Iltimos, qayta urinib ko‘ring."
+            "Xatolik yuz berdi. Qayta urinib ko‘ring."
         )
 
 
@@ -440,26 +513,23 @@ async def lifespan(app: FastAPI):
     bot_app.add_handler(CommandHandler("start", start))
     bot_app.add_handler(CommandHandler("language", language))
     bot_app.add_handler(CommandHandler("nosticker", no_sticker))
+    bot_app.add_handler(CommandHandler("teach", teach))
+    bot_app.add_handler(CommandHandler("help", help_command))
 
     bot_app.add_handler(
-        CallbackQueryHandler(
-            select_language,
-            pattern=r"^lang_",
-        )
+        CallbackQueryHandler(select_language, pattern=r"^lang_")
     )
 
     bot_app.add_handler(
-        MessageHandler(
-            filters.Sticker.ALL,
-            save_sticker,
-        )
+        CallbackQueryHandler(teach_select, pattern=r"^teach_")
     )
 
     bot_app.add_handler(
-        MessageHandler(
-            filters.TEXT & ~filters.COMMAND,
-            chat,
-        )
+        MessageHandler(filters.Sticker.ALL, save_sticker)
+    )
+
+    bot_app.add_handler(
+        MessageHandler(filters.TEXT & ~filters.COMMAND, chat)
     )
 
     await bot_app.initialize()
@@ -495,11 +565,7 @@ async def webhook(request: Request):
 
     data = await request.json()
 
-    update = Update.de_json(
-        data,
-        bot_app.bot,
-    )
-
+    update = Update.de_json(data, bot_app.bot)
     await bot_app.process_update(update)
 
     return {"ok": True}
@@ -507,6 +573,4 @@ async def webhook(request: Request):
 
 @app.get("/")
 async def home():
-    return {
-        "status": "MBANK AI BOT ishlayapti"
-    }
+    return {"status": "MBANK AI BOT ishlayapti"}
