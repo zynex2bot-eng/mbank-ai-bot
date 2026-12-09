@@ -2,6 +2,7 @@
 import os
 import logging
 import base64
+import re
 from io import BytesIO
 from contextlib import asynccontextmanager
 
@@ -21,7 +22,10 @@ from telegram.ext import (
     filters,
 )
 
+# ==============================
 # ENVIRONMENT VARIABLES
+# ==============================
+
 BOT_TOKEN = os.getenv("BOT_TOKEN")
 WEBHOOK_URL = os.getenv("WEBHOOK_URL")
 GROQ_API_KEY = os.getenv("GROQ_API_KEY")
@@ -43,39 +47,81 @@ LANGUAGES = {
 }
 
 
+# ==============================
 # IMAGE REQUEST DETECTION
+# ==============================
+
+IMAGE_WORDS = [
+    "rasm", "surat", "rasmini", "suratini",
+    "rasm yarat", "rasm chiz", "surat yarat",
+    "surat chiz", "rasm qilib ber",
+    "rasm yasab ber", "rasm generatsiya",
+    "foto", "фото", "фотографию",
+    "фотографию", "картинку", "изображение",
+    "нарисуй", "создай изображение",
+    "сгенерируй изображение", "создай картинку",
+    "сделай картинку", "сделай фото",
+    "сгенерируй фото", "нарисуй мне",
+    "сүрөт", "сүрөт тарт", "сүрөт жаса",
+    "generate image", "create an image",
+    "make a picture", "draw me",
+]
+
+
 def is_image_request(text):
     text = text.lower().strip()
-
-    phrases = [
-        "rasm yarat",
-        "rasm chiz",
-        "rasm yasab",
-        "rasm qilib ber",
-        "rasmini yarat",
-        "surat yarat",
-        "surat chiz",
-        "surat qilib ber",
-        "rasm generatsiya",
-        "нарисуй",
-        "создай изображение",
-        "сгенерируй изображение",
-        "создай картинку",
-        "сделай картинку",
-        "нарисуй мне",
-        "сүрөт тарт",
-        "сүрөт жаратып",
-        "сүрөт жасап",
-        "generate image",
-        "create an image",
-        "make a picture",
-        "draw me",
-    ]
-
-    return any(phrase in text for phrase in phrases)
+    return any(word in text for word in IMAGE_WORDS)
 
 
+def has_image_subject(text):
+    """
+    Foydalanuvchi aniq nima tasvirlanishini aytganmi?
+    """
+    words = text.lower().split()
+
+    generic = {
+        "rasm", "surat", "foto", "фото",
+        "сделай", "сделайфото", "нарисуй",
+        "картинку", "изображение", "yarat",
+        "chiz", "yasab", "ber", "qilib",
+        "сүрөт", "тарт"
+    }
+
+    return any(
+        re.search(r"[a-zа-яёәғқңөұүһ]", word)
+        and word not in generic
+        and len(word) > 2
+        for word in words
+    )
+
+
+# ==============================
+# IMAGE PROMPT
+# ==============================
+
+def improve_image_prompt(user_text):
+    text = user_text.strip()
+
+    return (
+        "Create one high-quality image that accurately follows "
+        "the user's request below. "
+        "IMPORTANT: The requested subject must be the main subject. "
+        "Preserve the exact requested object, vehicle, brand, model, "
+        "color, setting and visual details. "
+        "Do not replace the requested subject with people. "
+        "Do not add unrelated people, objects or scenes. "
+        "If a car is requested, show the requested car prominently. "
+        "If a person is requested, follow the user's description. "
+        "Do not invent a different subject. "
+        "Photorealistic, detailed, high quality. "
+        "User request: " + text
+    )
+
+
+# ==============================
 # CLOUDFLARE IMAGE GENERATION
+# ==============================
+
 async def generate_image(prompt):
     if not CF_TOKEN or not CF_ACCOUNT_ID:
         raise RuntimeError("Cloudflare sozlamalari topilmadi")
@@ -102,7 +148,7 @@ async def generate_image(prompt):
     data = response.json()
 
     if not data.get("success"):
-        logger.error("Cloudflare API returned unsuccessful response")
+        logger.error("Cloudflare API unsuccessful")
         raise RuntimeError("Cloudflare API xatosi")
 
     image_data = data.get("result", {}).get("image")
@@ -113,19 +159,27 @@ async def generate_image(prompt):
     return base64.b64decode(image_data)
 
 
-# START COMMAND
+# ==============================
+# START
+# ==============================
+
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(
         "🇰🇬 MBANK AI BOT ga xush kelibsiz!\n\n"
-        "🤖 Men mustaqil AI yordamchisiman, bankning rasmiy boti emasman.\n"
+        "🤖 Men mustaqil AI yordamchisiman, "
+        "bankning rasmiy boti emasman.\n\n"
         "🌐 Tilni tanlash: /language\n"
         "💬 Savolingizni yozing!\n"
-        "🎨 Rasm yaratish uchun: «Mashina rasmini yarat»\n\n"
-        "🎭 Stiker saqlash uchun menga stiker yuboring."
+        "🎨 Rasm yaratish: «Qora BMW M5 rasmini yarat»\n\n"
+        "🎭 Stiker yuborsangiz, uni saqlayman.\n"
+        "Stikerni o‘chirish: /nosticker"
     )
 
 
+# ==============================
 # LANGUAGE MENU
+# ==============================
+
 async def language(update: Update, context: ContextTypes.DEFAULT_TYPE):
     keyboard = [
         [InlineKeyboardButton("🇺🇿 O‘zbekcha", callback_data="lang_uz")],
@@ -162,7 +216,10 @@ async def select_language(
         await query.edit_message_text(messages[code])
 
 
-# SAVE STICKER
+# ==============================
+# STICKERS
+# ==============================
+
 async def save_sticker(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE,
@@ -175,7 +232,6 @@ async def save_sticker(
     )
 
 
-# DISABLE STICKER
 async def no_sticker(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE,
@@ -187,12 +243,15 @@ async def no_sticker(
     )
 
 
+# ==============================
 # MAIN CHAT
+# ==============================
+
 async def chat(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE,
 ):
-    user_text = update.message.text
+    user_text = update.message.text.strip()
 
     language_name = context.user_data.get("language")
 
@@ -206,6 +265,26 @@ async def chat(
 
     # IMAGE GENERATION
     if is_image_request(user_text):
+
+        if not has_image_subject(user_text):
+            clarification = {
+                "Uzbek": "📷 Qanday rasm yaratib beray? "
+                         "Masalan: qora BMW M5 yoki tog‘ manzarasi.",
+                "Russian": "📷 Какую фотографию создать? "
+                          "Например: чёрный BMW M5 или горный пейзаж.",
+                "Kyrgyz": "📷 Кандай сүрөт керек? "
+                          "Мисалы: кара BMW M5 же тоо көрүнүшү.",
+                "English": "📷 What image should I create? "
+                           "For example: a black BMW M5 or a mountain landscape.",
+            }
+
+            await update.message.reply_text(
+                clarification.get("Uzbek" if language_name == "Uzbek"
+                                   else language_name,
+                                   clarification["Uzbek"])
+            )
+            return
+
         if not CF_TOKEN or not CF_ACCOUNT_ID:
             await update.message.reply_text(
                 "Cloudflare sozlamalari topilmadi. "
@@ -218,7 +297,8 @@ async def chat(
                 "🎨 Rasm tayyorlanmoqda. Biroz kuting..."
             )
 
-            image_bytes = await generate_image(user_text)
+            image_prompt = improve_image_prompt(user_text)
+            image_bytes = await generate_image(image_prompt)
 
             photo = BytesIO(image_bytes)
             photo.name = "generated_image.png"
@@ -267,13 +347,10 @@ async def chat(
         "You are an independent AI assistant, "
         "not affiliated with any bank. "
         f"Always reply in {language_name}. "
-        "Your boss is Насиров Рома. "
-        "If asked who your boss is, answer in the selected language. "
-        "If Russian, answer exactly: Мой босс — Насиров Рома. 🫡 "
+        "Understand Uzbek, Russian, Kyrgyz and English correctly. "
+        "Never confuse Uzbek with Indonesian. "
         "Write naturally, warmly and confidently. "
         "Use short paragraphs and a few relevant emojis. "
-        "Understand Uzbek correctly. "
-        "Never confuse Uzbek with Indonesian. "
         "Do not claim to generate images unless the image feature is used."
     )
 
@@ -341,7 +418,10 @@ async def chat(
         )
 
 
+# ==============================
 # FASTAPI LIFESPAN
+# ==============================
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global bot_app
@@ -357,17 +437,9 @@ async def lifespan(app: FastAPI):
 
     bot_app = Application.builder().token(BOT_TOKEN).build()
 
-    bot_app.add_handler(
-        CommandHandler("start", start)
-    )
-
-    bot_app.add_handler(
-        CommandHandler("language", language)
-    )
-
-    bot_app.add_handler(
-        CommandHandler("nosticker", no_sticker)
-    )
+    bot_app.add_handler(CommandHandler("start", start))
+    bot_app.add_handler(CommandHandler("language", language))
+    bot_app.add_handler(CommandHandler("nosticker", no_sticker))
 
     bot_app.add_handler(
         CallbackQueryHandler(
@@ -406,7 +478,10 @@ async def lifespan(app: FastAPI):
     await bot_app.shutdown()
 
 
+# ==============================
 # FASTAPI APP
+# ==============================
+
 app = FastAPI(lifespan=lifespan)
 
 
