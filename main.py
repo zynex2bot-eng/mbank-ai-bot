@@ -5,14 +5,11 @@ import base64
 import re
 from io import BytesIO
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 
 import httpx
 from fastapi import FastAPI, Request, HTTPException
-from telegram import (
-    Update,
-    InlineKeyboardButton,
-    InlineKeyboardMarkup,
-)
+from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import (
     Application,
     CommandHandler,
@@ -22,9 +19,9 @@ from telegram.ext import (
     filters,
 )
 
-# ==============================
+# =====================================
 # ENVIRONMENT VARIABLES
-# ==============================
+# =====================================
 
 BOT_TOKEN = os.getenv("BOT_TOKEN")
 WEBHOOK_URL = os.getenv("WEBHOOK_URL")
@@ -46,10 +43,21 @@ LANGUAGES = {
     "en": "English",
 }
 
+PLANS = {
+    "pro": {
+        "name": "PRO",
+        "stars": 30,
+    },
+    "premium": {
+        "name": "PREMIUM",
+        "stars": 50,
+    },
+}
 
-# ==============================
+
+# =====================================
 # IMAGE REQUEST DETECTION
-# ==============================
+# =====================================
 
 IMAGE_WORDS = [
     "rasm", "surat", "rasmini", "suratini",
@@ -91,25 +99,20 @@ def has_image_subject(text):
     )
 
 
-# ==============================
-# IMAGE PROMPT
-# ==============================
-
 def improve_image_prompt(user_text):
     return (
         "Create one high-quality image that accurately follows "
-        "the user's request. Preserve the exact requested subject, "
-        "object, vehicle, brand, model, color and setting. "
-        "Do not replace the requested subject with people. "
-        "Do not add unrelated objects or scenes. "
+        "the user's request. Preserve the requested subject, "
+        "object, vehicle, color and setting. "
+        "Do not add unrelated objects. "
         "Photorealistic, detailed, high quality. "
         "User request: " + user_text.strip()
     )
 
 
-# ==============================
+# =====================================
 # CLOUDFLARE IMAGE GENERATION
-# ==============================
+# =====================================
 
 async def generate_image(prompt):
     if not CF_TOKEN or not CF_ACCOUNT_ID:
@@ -146,9 +149,9 @@ async def generate_image(prompt):
     return base64.b64decode(image_data)
 
 
-# ==============================
+# =====================================
 # START
-# ==============================
+# =====================================
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     name = update.effective_user.first_name or "User"
@@ -172,11 +175,11 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     )
 
 
-# ==============================
-# LANGUAGE MENU
-# ==============================
+# =====================================
+# LANGUAGE
+# =====================================
 
-async def language(update: Update, context: ContextTypes.DEFAULT_TYPE):
+async def language(update, context):
     keyboard = [
         [
             InlineKeyboardButton("🇷🇺 Русский", callback_data="lang_ru"),
@@ -215,28 +218,28 @@ async def select_language(update, context):
     await query.edit_message_text(messages[code])
 
 
-# ==============================
+# =====================================
 # TEACH PLANS
-# ==============================
+# =====================================
 
-async def teach(update: Update, context: ContextTypes.DEFAULT_TYPE):
+async def teach(update, context):
     keyboard = [
         [
             InlineKeyboardButton(
                 "1️⃣ FREE — Бесплатно",
-                callback_data="teach_free"
+                callback_data="teach_free",
             )
         ],
         [
             InlineKeyboardButton(
-                "2️⃣ PRO — 30 ⭐ / месяц",
-                callback_data="teach_pro"
+                "2️⃣ PRO — 30 ⭐ (TEST)",
+                callback_data="teach_pro",
             )
         ],
         [
             InlineKeyboardButton(
-                "3️⃣ PREMIUM — 50 ⭐ / месяц",
-                callback_data="teach_premium"
+                "3️⃣ PREMIUM — 50 ⭐ (TEST)",
+                callback_data="teach_premium",
             )
         ],
     ]
@@ -248,18 +251,19 @@ async def teach(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "• Изучение языков\n"
         "• Общение с AI\n"
         "• Грамматика и простые тесты\n"
-        "• Изучение новых слов\n\n"
-        "2️⃣ PRO — 30 ⭐ / месяц\n"
+        "• Новые слова\n\n"
+        "2️⃣ PRO — 30 ⭐\n"
         "• Ежедневные задания\n"
         "• Больше уроков\n"
         "• Увеличенные лимиты\n"
         "• Дополнительные тесты\n\n"
-        "3️⃣ PREMIUM — 50 ⭐ / месяц\n"
+        "3️⃣ PREMIUM — 50 ⭐\n"
         "• Полная программа обучения\n"
         "• Итоговый экзамен\n"
         "• Подготовка к IELTS\n"
         "• Пробный IELTS-тест\n"
-        "• Результаты и сертификат курса\n\n"
+        "• Сертификат курса\n\n"
+        "⚠️ TEST — без списания Stars.\n"
         "👇 Выберите тариф:",
         reply_markup=InlineKeyboardMarkup(keyboard),
     )
@@ -269,35 +273,79 @@ async def teach_select(update, context):
     query = update.callback_query
     await query.answer()
 
-    plans = {
-        "teach_free": (
-            "✅ Вы выбрали FREE!\n\n"
-            "📚 Бесплатное обучение доступно.\n"
-            "Выберите язык через /language и начинайте учиться!"
-        ),
-        "teach_pro": (
-            "⭐ Вы выбрали PRO — 30 Stars / месяц.\n\n"
-            "📚 Ежедневные задания и дополнительные уроки.\n"
-            "💳 Оплата пока не подключена."
-        ),
-        "teach_premium": (
-            "👑 Вы выбрали PREMIUM — 50 Stars / месяц.\n\n"
-            "🎓 Полная программа обучения.\n"
-            "📝 Итоговый экзамен.\n"
-            "🌍 Подготовка к IELTS.\n"
-            "🏅 Сертификат об окончании курса.\n\n"
-            "💳 Оплата пока не подключена."
-        ),
-    }
+    user_id = str(query.from_user.id)
+
+    if query.data == "teach_free":
+        context.user_data["course_plan"] = "FREE"
+        context.user_data["course_completed"] = False
+
+        await query.edit_message_text(
+            "✅ FREE курс активирован!\n\n"
+            "📚 Вы можете изучать языки бесплатно.\n"
+            "Выберите язык через /language."
+        )
+        return
+
+    plan_key = query.data.replace("teach_", "")
+
+    if plan_key not in PLANS:
+        await query.edit_message_text("Тариф не найден.")
+        return
+
+    plan = PLANS[plan_key]
+
+    # TEST MODE: no Stars are charged.
+    context.user_data["course_plan"] = plan["name"]
+    context.user_data["course_completed"] = False
+    context.user_data["course_started"] = (
+        datetime.now(timezone.utc).isoformat()
+    )
+    context.user_data["payment_status"] = "TEST_ONLY"
 
     await query.edit_message_text(
-        plans.get(query.data, "Тариф не найден.")
+        f"🧪 ТЕСТОВЫЙ РЕЖИМ\n\n"
+        f"Выбран тариф: {plan['name']}\n"
+        f"Стоимость тарифа: {plan['stars']} ⭐\n\n"
+        "Реальное списание Stars не выполнялось.\n"
+        "Курс активирован только для проверки функций.\n\n"
+        "Посмотреть статус: /mycourse"
     )
 
 
-# ==============================
+# =====================================
+# COURSE STATUS
+# =====================================
+
+async def my_course(update, context):
+    plan = context.user_data.get("course_plan")
+
+    if not plan:
+        await update.message.reply_text(
+            "📚 У вас пока нет активного курса.\n"
+            "Откройте /teach."
+        )
+        return
+
+    completed = context.user_data.get("course_completed", False)
+    status = "Завершён" if completed else "Активен"
+
+    payment_status = context.user_data.get(
+        "payment_status",
+        "Бесплатный курс",
+    )
+
+    await update.message.reply_text(
+        "🎓 МОЙ КУРС\n\n"
+        f"Тариф: {plan}\n"
+        f"Статус: {status}\n"
+        f"Режим: {payment_status}\n\n"
+        "Для обучения напишите свой вопрос AI."
+    )
+
+
+# =====================================
 # HELP
-# ==============================
+# =====================================
 
 async def help_command(update, context):
     await update.message.reply_text(
@@ -313,6 +361,7 @@ async def help_command(update, context):
         "/start — Главное меню\n"
         "/language — Выбор языка\n"
         "/teach — Тарифы обучения\n"
+        "/mycourse — Мой курс\n"
         "/help — Помощь\n"
         "/nosticker — Отключить стикер\n\n"
         "ℹ️ Это независимый AI-помощник, "
@@ -320,9 +369,9 @@ async def help_command(update, context):
     )
 
 
-# ==============================
+# =====================================
 # STICKERS
-# ==============================
+# =====================================
 
 async def save_sticker(update, context):
     context.user_data["reply_sticker_id"] = update.message.sticker.file_id
@@ -341,9 +390,9 @@ async def no_sticker(update, context):
     )
 
 
-# ==============================
-# MAIN CHAT
-# ==============================
+# =====================================
+# MAIN AI CHAT
+# =====================================
 
 async def chat(update, context):
     user_text = update.message.text.strip()
@@ -374,12 +423,6 @@ async def chat(update, context):
 
             await update.message.reply_text(
                 clarification.get(language_name, clarification["Uzbek"])
-            )
-            return
-
-        if not CF_TOKEN or not CF_ACCOUNT_ID:
-            await update.message.reply_text(
-                "Cloudflare sozlamalari topilmadi."
             )
             return
 
@@ -479,7 +522,10 @@ async def chat(update, context):
             await update.message.reply_sticker(sticker=sticker_id)
 
     except httpx.HTTPStatusError as error:
-        logger.error("Groq API HTTP error: %s", error.response.status_code)
+        logger.error(
+            "Groq API HTTP error: %s",
+            error.response.status_code,
+        )
         await update.message.reply_text(
             "AI xizmatida xatolik. Keyinroq urinib ko‘ring."
         )
@@ -491,9 +537,9 @@ async def chat(update, context):
         )
 
 
-# ==============================
+# =====================================
 # FASTAPI LIFESPAN
-# ==============================
+# =====================================
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -514,6 +560,7 @@ async def lifespan(app: FastAPI):
     bot_app.add_handler(CommandHandler("language", language))
     bot_app.add_handler(CommandHandler("nosticker", no_sticker))
     bot_app.add_handler(CommandHandler("teach", teach))
+    bot_app.add_handler(CommandHandler("mycourse", my_course))
     bot_app.add_handler(CommandHandler("help", help_command))
 
     bot_app.add_handler(
@@ -548,9 +595,9 @@ async def lifespan(app: FastAPI):
     await bot_app.shutdown()
 
 
-# ==============================
+# =====================================
 # FASTAPI APP
-# ==============================
+# =====================================
 
 app = FastAPI(lifespan=lifespan)
 
@@ -564,16 +611,13 @@ async def webhook(request: Request):
         )
 
     data = await request.json()
-
     update = Update.de_json(data, bot_app.bot)
+
     await bot_app.process_update(update)
 
     return {"ok": True}
 
 
-@app.get("/")
-async def home():
-    return {"status": "MBANK AI BOT ishlayapti"}
 @app.get("/")
 async def home():
     return {"status": "MBANK AI BOT ishlayapti"}
